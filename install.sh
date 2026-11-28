@@ -107,9 +107,11 @@ else
   # framework intact so it can be verified and loaded without re-signing it.
   unzip -q "$work/archive" 'Blip.app/Contents/Frameworks/BlipKit.framework/*' -d "$work/extracted"
   mv -- "$work/extracted/Blip.app/Contents/Frameworks/BlipKit.framework" "$work/next/BlipKit.framework"
-  # Intact is not enough: it must also be signed by Blip Studio's Developer ID team.
-  codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$blip_team\"" "$work/next/BlipKit.framework" ||
-    { echo "BlipKit.framework is not signed by Blip's developer team ($blip_team)" >&2; exit 1; }
+  # Intact is not enough: it must be a Developer ID release (Developer ID CA, Developer ID Application leaf) of
+  # Blip Studio's team, not a development or App Store signature of that team.
+  requirement="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$blip_team\""
+  codesign --verify --deep --strict -R="$requirement" "$work/next/BlipKit.framework" ||
+    { echo "BlipKit.framework is not a Developer ID release signed by Blip's team ($blip_team)" >&2; exit 1; }
 fi
 # Keep the engine library or signed framework, without the desktop executable.
 "$work/next/blip-core" --check "$work/next/$library"

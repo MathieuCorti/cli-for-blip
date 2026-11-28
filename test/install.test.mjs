@@ -119,8 +119,8 @@ test('installer activates a staged runtime and restores it if activation fails o
     writeFileSync(join(mocks, 'codesign'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${args}'\nexit 3\n`, { mode: 0o700 });
     const signature = run();
     assert.equal(signature.status, 1);
-    assert.match(signature.stderr, /not signed by Blip's developer team \(AY8UB8KTUX\)/);
-    assert.ok(readFileSync(args, 'utf8').split('\n').includes('-R=anchor apple generic and certificate leaf[subject.OU] = "AY8UB8KTUX"'));
+    assert.match(signature.stderr, /not a Developer ID release signed by Blip's team \(AY8UB8KTUX\)/);
+    assert.ok(readFileSync(args, 'utf8').split('\n').includes('-R=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "AY8UB8KTUX"'));
     assert.equal(readFileSync(join(runtime, 'keep'), 'utf8'), 'old runtime');
     writeFileSync(join(mocks, 'codesign'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   }

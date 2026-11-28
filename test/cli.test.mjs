@@ -447,7 +447,7 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
   assert.throws(() => process.kill(launch.pid, 0), { code: 'ESRCH' });
 });
 
-test('serve keeps Blip in the foreground for a service manager and exits 0 only when asked to stop', { skip: !['linux', 'darwin'].includes(process.platform), timeout: 30000 }, async (t) => {
+test('serve keeps Blip in the foreground for a service manager and exits 0 only when asked to stop', { skip: !['linux', 'darwin'].includes(process.platform), timeout: 60000 }, async (t) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'blip-cli-serve-')));
   const cache = join(home, 'c'), sock = join(cache, 'sock');                  // the default path is too long for a socket under tmpdir on macOS
   mkdirSync(cache, { mode: 0o700 });
@@ -458,6 +458,7 @@ test('serve keeps Blip in the foreground for a service manager and exits 0 only 
   execFileSync('cc', ['-std=c11', '-O2', join(dirname(CLI), 'native/host.c'), '-ldl', '-o', helper]);
   writeFileSync(lib, 'fixture');
   const response = Buffer.concat([frame(2, 1, encodeState({ transfers: [] })), frame(6, 2, Buffer.alloc(0))]);
+  // FAKE_EXIT: exit with that code on its own, once initialized. FAKE_IGNORE_TERM: ignore SIGTERM, like a hung engine.
   writeFileSync(app, `#!${process.execPath}
 import net from 'node:net';
 import fs from 'node:fs';
@@ -472,13 +473,17 @@ fs.writeFileSync(data + '/pid', String(process.pid));
 const server = net.createServer(c => {
   c.on('error', () => {});
   c.once('data', b => {
-    if (b.includes(Buffer.from('/Dispatch'))) { fs.appendFileSync(data + '/events', b); c.end(Buffer.from('050102000d010300', 'hex')); }
-    else c.end(Buffer.from('${response.toString('hex')}', 'hex'));
+    if (b.includes(Buffer.from('/Dispatch'))) {
+      fs.appendFileSync(data + '/events', b);
+      const reply = () => c.end(Buffer.from('050102000d010300', 'hex'));
+      if (fs.existsSync(data + '/slow')) { fs.writeFileSync(data + '/dispatching', ''); setTimeout(reply, 1000); } else reply();
+      if (process.env.FAKE_EXIT) setTimeout(() => process.exit(Number(process.env.FAKE_EXIT)), 300);
+    } else c.end(Buffer.from('${response.toString('hex')}', 'hex'));
   });
 });
+try { fs.unlinkSync(cache + '/sock'); } catch {}                         // left behind by a fake that exited on its own
 server.listen(cache + '/sock');
-if (process.env.FAKE_CRASH) setTimeout(() => process.exit(7), 1000);
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+process.on('SIGTERM', () => { if (!process.env.FAKE_IGNORE_TERM) server.close(() => process.exit(0)); });
 `, { mode: 0o700 });
   const serve = (extra = {}) => {
     const p = spawn(process.execPath, [CLI, 'serve'], { env: { HOME: home, BLIP_SOCK: sock, ...env, ...extra }, cwd: home, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -495,8 +500,6 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
   await first.ready;
   assert.equal(first.p.exitCode, null, 'serve must stay in the foreground');
   assert.ok(readFileSync(join(paths(home).data, 'events')).includes(Buffer.from('event.SetUserAgent')), 'serve must initialize the engine');
-  const again = await blip(home, sock, ['serve'], env);
-  assert.equal(again.code, 1); assert.match(again.err, /already running/);
   const status = await blip(home, sock, ['status'], env);
   assert.equal(status.code, 0, status.err); assert.match(status.out, /running in the background/);
   const pid = enginePid();
@@ -512,11 +515,68 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
   assert.equal(byStop.code, 0, byStop.err);
   assert.equal((await second.exit).code, 0);
 
-  // An engine that dies on its own is a failure, so KeepAlive or Restart=on-failure brings it back.
-  const third = serve({ FAKE_CRASH: '1' });
-  await third.ready;
-  const crashed = await third.exit;
-  assert.equal(crashed.code, 1); assert.match(crashed.err, /Blip exited \(code 7\)/);
+  // An engine that exits on its own is a failure, even with code 0, so KeepAlive or Restart=on-failure brings it back.
+  for (const code of ['7', '0']) {
+    const crashed = await serve({ FAKE_EXIT: code }).exit;
+    assert.equal(crashed.code, 1, crashed.err); assert.match(crashed.err, new RegExp(`exited on its own \\(code ${code}\\)`));
+  }
+
+  // An engine left behind by an earlier blip, here blip start, is adopted rather than refused.
+  const started = await blip(home, sock, ['start'], env);
+  assert.equal(started.code, 0, started.err);
+  const left = enginePid();
+  const adopting = serve();
+  await adopting.ready;
+  adopting.p.kill('SIGTERM');
+  const adopted = await adopting.exit;
+  assert.equal(adopted.code, 0, adopted.err); assert.match(adopted.err, /started earlier/);
+  assert.ok(await gone(left), 'serve must stop the engine it adopted');
+
+  // A stop that arrives while serve is still adopting stops the adopted engine too, instead of leaving it running.
+  assert.equal((await blip(home, sock, ['start'], env)).code, 0);
+  const early = enginePid();
+  writeFileSync(join(paths(home).data, 'slow'), '');                         // hold serve's SetUserAgent, mid-adoption
+  const quick = serve();
+  while (!existsSync(join(paths(home).data, 'dispatching'))) await new Promise((r) => setTimeout(r, 20));
+  rmSync(join(paths(home).data, 'slow'));
+  quick.p.kill('SIGTERM');
+  const quickStop = await quick.exit;
+  assert.equal(quickStop.code, 0, quickStop.err);
+  assert.ok(await gone(early), 'a stop during adoption must stop the adopted engine');
+
+  // An engine that ignores SIGTERM is killed after the stop deadline, and that is not a clean stop.
+  const hung = serve({ FAKE_IGNORE_TERM: '1' });
+  await hung.ready;
+  const hungPid = enginePid();
+  hung.p.kill('SIGTERM');
+  const killed = await hung.exit;
+  assert.equal(killed.code, 1, killed.err); assert.match(killed.err, /did not stop within 10 s of SIGTERM, so serve killed it/);
+  assert.ok(await gone(hungPid), 'serve must kill a hung engine');
+});
+
+test('serve refuses a Blip that blip did not start', async () => {
+  const { home, sock, done } = await setup({ users: [] });
+  try {
+    const r = await blip(home, sock, ['serve']);
+    assert.equal(r.code, 1); assert.match(r.err, /blip did not start it/);
+  } finally { done(); }
+});
+
+test('a device name remembered by an earlier version becomes its id, and a vanished one says so', async () => {
+  const st = { email: 'me@example.com', users: [ME, OTHER] };
+  const { home, sock, done } = await setup(st);
+  try {
+    writeFileSync(join(home, 'a.txt'), 'hi');
+    const config = paths(home).config;
+    mkdirSync(dirname(config), { recursive: true }); writeFileSync(config, JSON.stringify({ to: 'pixel 8' }));
+    const migrated = await blip(home, sock, ['send', 'a.txt']);
+    assert.equal(migrated.code, 0, migrated.err);
+    assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')), { to: 'dev-phone', toName: 'Pixel 8' });
+    writeFileSync(config, JSON.stringify({ to: 'dev-gone', toName: 'Old laptop' }));
+    const vanished = await blip(home, sock, ['send', 'a.txt']);
+    assert.equal(vanished.code, 1);
+    assert.match(vanished.err, /the device blip remembered \("Old laptop"\), dev-gone, is no longer among your own devices\. Pick another with --to/);
+  } finally { done(); }
 });
 
 test('stop refuses a running instance it did not start', async () => {
