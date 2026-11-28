@@ -114,9 +114,13 @@ test('installer activates a staged runtime and restores it if activation fails o
   assert.equal(readFileSync(join(home, '.local/opt/blip/bin/blip'), 'utf8'), 'launcher');
   writeFileSync(join(runtime, 'keep'), 'old runtime');
   if (mac) {
-    writeFileSync(join(mocks, 'codesign'), '#!/bin/sh\nexit 9\n', { mode: 0o700 });
+    // A framework that is intact but not signed by Blip's team is refused: the requirement names the team.
+    const args = join(mocks, 'codesign.args');
+    writeFileSync(join(mocks, 'codesign'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${args}'\nexit 3\n`, { mode: 0o700 });
     const signature = run();
-    assert.equal(signature.status, 9);
+    assert.equal(signature.status, 1);
+    assert.match(signature.stderr, /not signed by Blip's developer team \(AY8UB8KTUX\)/);
+    assert.ok(readFileSync(args, 'utf8').split('\n').includes('-R=anchor apple generic and certificate leaf[subject.OU] = "AY8UB8KTUX"'));
     assert.equal(readFileSync(join(runtime, 'keep'), 'utf8'), 'old runtime');
     writeFileSync(join(mocks, 'codesign'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   }

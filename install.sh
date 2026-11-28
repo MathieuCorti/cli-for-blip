@@ -38,6 +38,7 @@ case "$os" in
       { echo 'blip needs the Xcode Command Line Tools (run: xcode-select --install)' >&2; exit 1; }
     url=https://static.blip.net/mac/Blip-20260927200815.zip
     sha=778b777557e508d65aa91e55305397958418dd25e2ea8090aa70d3c12e04ffa2
+    blip_team=AY8UB8KTUX
     ;;
   *) echo 'The headless Blip core is supported only on Linux and macOS' >&2; exit 1 ;;
 esac
@@ -94,7 +95,7 @@ trap 'exit 143' TERM
 mkdir -- "$work/next"
 cc -std=c11 -O2 -Wall -Wextra -Werror "$here/native/host.c" -ldl -o "$work/next/blip-core"
 echo "Downloading Blip $version native engine for $os/$arch..."
-curl --fail --silent --show-error --location --retry 3 --output "$work/archive" "$url"
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 --output "$work/archive" "$url"
 if [[ $os == Linux ]]; then
   printf '%s  %s\n' "$sha" "$work/archive" | sha256sum --check --status ||
     { echo 'Blip archive SHA-256 does not match' >&2; exit 1; }
@@ -106,7 +107,9 @@ else
   # framework intact so it can be verified and loaded without re-signing it.
   unzip -q "$work/archive" 'Blip.app/Contents/Frameworks/BlipKit.framework/*' -d "$work/extracted"
   mv -- "$work/extracted/Blip.app/Contents/Frameworks/BlipKit.framework" "$work/next/BlipKit.framework"
-  codesign --verify --deep --strict "$work/next/BlipKit.framework"
+  # Intact is not enough: it must also be signed by Blip Studio's Developer ID team.
+  codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$blip_team\"" "$work/next/BlipKit.framework" ||
+    { echo "BlipKit.framework is not signed by Blip's developer team ($blip_team)" >&2; exit 1; }
 fi
 # Keep the engine library or signed framework, without the desktop executable.
 "$work/next/blip-core" --check "$work/next/$library"

@@ -12,6 +12,7 @@
 //   blip folder [path]            show or set where incoming files are saved
 //   blip auto-accept [on|off]     show or set whether transfers from your own devices are saved without asking
 //   blip devices | transfers [id] | status | start | stop
+//   blip serve                    run the engine in the foreground, for launchd or systemd
 import { randomUUID } from 'node:crypto';
 import { resolve, dirname, basename } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, openSync, closeSync, readSync, fstatSync, rmSync, renameSync, chmodSync, realpathSync, statSync, lstatSync, readlinkSync } from 'node:fs';
@@ -42,7 +43,8 @@ const USAGE = `usage: blip <command>
   devices                                list your own devices
   transfers [id]                         list transfers and their state
   status                                 show whether Blip runs and who is signed in
-  start | stop                           start or stop the background app`;
+  start | stop                           start or stop the background app
+  serve                                  run Blip in the foreground under launchd or systemd`;
 
 const str = (f) => f?.value.toString('utf8') ?? '';
 const ld = (tag, buf) => Buffer.concat([uv((tag << 3) | 2), uv(buf.length), buf]);        // length-delimited field
@@ -94,6 +96,8 @@ const initializeCore = () => dispatch('SetUserAgent', ld(1, Buffer.concat([
   s(301, 'blip-cli'), s(302, PATHS.engineVersion),
 ])));
 
+// The engine this command started, for serve: { child, exit: Promise<{ code, signal }> }.
+let spawned = null;
 // Background native engine. The same socket can also belong to a separately running desktop app.
 // Only "nothing listens on the socket" means Blip isn't running; a hung or incompatible app is an error, not a reason to start a second one.
 const reachable = () => getState().then(() => true, (e) => { if (e.syscall === 'connect' && ['ENOENT', 'ECONNREFUSED'].includes(e.code)) return false; throw e; });
@@ -176,6 +180,7 @@ async function start() {
     process.umask(process.umask(0o022) | 0o022);                                           // the app creates its socket under this umask: no one else may write to (connect to) it
     const child = spawn(argv[0], argv.slice(1), { cwd: HOME, env: { ...process.env, TMPDIR: TMP }, detached: true, stdio: ['ignore', log, log] });
     let gone = false; child.on('exit', () => { gone = true; }); exited = () => gone;
+    spawned = { child, exit: new Promise((r) => child.on('exit', (code, signal) => r({ code, signal }))) };
     child.on('error', (e) => die(`could not run ${argv[0]}: ${e.message}`));
     try {
       const identity = processIdentity(child.pid);
@@ -320,7 +325,7 @@ for (const t of opts.tokens) {
   if (t.kind === 'option' && there(raw)) die(`"${raw}" is a file but reads as an option. Put paths after -- (blip send -- <path>...) or start them with ./`, 2);
 }
 if (!cmd || cmd === 'help' || flag.help) { console.log(USAGE); process.exit(cmd || flag.help ? 0 : 2); }
-if (!['login', 'logout', 'send', 'accept', 'decline', 'folder', 'auto-accept', 'devices', 'transfers', 'status', 'start', 'stop'].includes(cmd)) die(USAGE, 2);
+if (!['login', 'logout', 'send', 'accept', 'decline', 'folder', 'auto-accept', 'devices', 'transfers', 'status', 'start', 'stop', 'serve'].includes(cmd)) die(USAGE, 2);
 
 // send: check everything that doesn't need the app before starting it.
 const T = process.env.BLIP_TIMEOUT_S?.trim();
@@ -369,6 +374,18 @@ if (cmd === 'decline') {
 }
 
 if (cmd === 'stop') { await stop(); process.exit(0); }
+// serve: a service manager owns this process, and this process owns the engine. A stop request, from the
+// service manager or from blip stop, ends both with exit code 0; an engine that dies on its own exits non-zero,
+// so a KeepAlive or Restart=on-failure policy restarts it. The signal can arrive while the engine is still starting.
+let serving = false;
+if (cmd === 'serve') {
+  const stopEngine = async () => {
+    if (!spawned) process.exit(0);
+    try { process.kill(-spawned.child.pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    if (!serving) { await spawned.exit; process.exit(0); }
+  };
+  process.on('SIGTERM', stopEngine); process.on('SIGINT', stopEngine);
+}
 // status reads the state once and never starts Blip, even if it stops between two calls.
 const current = cmd === 'status' && await getState().catch((e) => { if (e.syscall === 'connect' && ['ENOENT', 'ECONNREFUSED'].includes(e.code)) return null; throw e; });
 if (cmd === 'status' && !current) { console.log('Blip is not running (run: blip start)'); process.exit(1); }
@@ -376,6 +393,15 @@ const started = cmd !== 'status' && await start();
 if (cmd !== 'status') await ensureReceiveFolder();
 if (cmd === 'start') {
   console.error(started ? 'Blip is running in the background' : 'Blip is already running');
+} else if (cmd === 'serve') {
+  if (!spawned) die('Blip is already running, and serve only supervises a Blip it starts itself. Stop the other instance first');
+  serving = true;
+  spawned.child.ref();
+  console.error(`Blip is running in the foreground (pid ${spawned.child.pid}); log: ${LOG}`);
+  const { code, signal } = await spawned.exit;
+  rmSync(TMP, { recursive: true, force: true });
+  if (signal === 'SIGTERM' || code === 0) { console.error('Blip stopped'); process.exit(0); }
+  die(`Blip exited (${signal ? `signal ${signal}` : `code ${code}`}), see ${LOG}`);
 } else if (cmd === 'status') {
   const me = session(current);
   console.log(`Blip is running${ownPid() ? ' in the background' : ''}`);
@@ -498,7 +524,8 @@ if (cmd === 'start') {
   const key = (n) => n.normalize('NFC').toLowerCase();
   const matches = others.filter((d) => d.deviceId === device || key(d.name) === key(device));
   if (matches.length !== 1) die(`${matches.length ? 'ambiguous' : 'no such'} device "${safe(device)}" among your own devices (see: blip devices)`);
-  if (flag.to) { mkdirSync(dirname(CONFIG), { recursive: true, mode: 0o700 }); writeFileSync(CONFIG, JSON.stringify({ ...config(), to: flag.to }) + '\n', { mode: 0o600 }); }
+  // Remember the id, not the name: a device that later takes the same name must not receive the next send.
+  if (flag.to) { mkdirSync(dirname(CONFIG), { recursive: true, mode: 0o700 }); writeFileSync(CONFIG, JSON.stringify({ ...config(), to: matches[0].deviceId }) + '\n', { mode: 0o600 }); }
   const peer = matches[0]; const id = randomUUID();
   // Leaving early doesn't cancel anything: the background app keeps the transfer and may still deliver it.
   const queued = `transfer ${id} stays queued in Blip and may still be delivered (check: blip transfers ${id})`;

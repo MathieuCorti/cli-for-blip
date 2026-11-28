@@ -164,6 +164,7 @@ Every command except `status` and `stop` starts the native engine if it isn't ru
 blip status   # is Blip running (exit code 1 if not), and who is signed in
 blip start    # start it now
 blip stop     # stop it
+blip serve    # run it in the foreground for launchd or systemd, see below
 ```
 
 The engine's output goes to `app.log` in the platform log directory listed above. Each start moves the previous log to `app.log.1`, so the log of an app that runs for months keeps growing until the next restart. The engine keeps temporary files in `tmp` in that directory, which `blip stop` removes. Only you can read the directory, the logs, and those temporary files.
@@ -189,6 +190,51 @@ Cron runs jobs with `PATH=/usr/bin:/bin`. If `command -v node` prints a path out
 ```
 
 Some systems stop a user's processes at logout (systemd-logind `KillUserProcesses=yes`). There, an app started from an ssh session stops when you log out, so start it at boot instead.
+
+### Run as a service (launchd, systemd)
+
+`blip serve` starts the engine as `blip start` does, sends it the user agent, and then stays in the foreground until the engine stops, so a service manager can supervise it:
+
+- A stop request, SIGTERM from launchd or systemd or `blip stop` from a shell, stops the engine and exits with code 0.
+- An engine that exits on its own makes `serve` exit with code 1, so a restart policy (`KeepAlive` with `SuccessfulExit` false, `Restart=on-failure`) brings it back.
+- `serve` refuses to supervise a Blip that is already running, and exits with code 1.
+
+Point the service manager at `blip serve`, not at `blip-core`: the engine needs the user agent that `serve` sends once it answers.
+
+On a headless Mac, a LaunchDaemon with `UserName` starts at boot without anyone logging in. Write one with your own paths, then load it:
+
+```sh
+node=$(command -v node) cli=$(readlink ~/.local/bin/blip)
+sudo tee /Library/LaunchDaemons/io.github.sahilux.blip-cli.plist >/dev/null <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.github.sahilux.blip-cli</string>
+  <key>ProgramArguments</key><array><string>$node</string><string>$cli</string><string>serve</string></array>
+  <key>UserName</key><string>$USER</string>
+  <key>EnvironmentVariables</key><dict><key>HOME</key><string>$HOME</string></dict>
+  <key>WorkingDirectory</key><string>$HOME</string>
+  <key>Umask</key><integer>63</integer>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/blip-serve.log</string>
+</dict>
+</plist>
+EOF
+sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.sahilux.blip-cli.plist
+```
+
+`node` runs `blip.mjs` directly, so the daemon doesn't depend on `PATH`. `serve` reports to `blip-serve.log`; the engine still logs to `app.log`. Sign in once from a shell (`ssh -t mini blip login`) before or after loading it: both use the same profile. `sudo launchctl kickstart -k system/io.github.sahilux.blip-cli` restarts it, and `sudo launchctl bootout system/io.github.sahilux.blip-cli` unloads it. After `blip stop` it stays stopped until the next kickstart or boot, because a stop on purpose exits with code 0.
+
+For an unattended Mac, also:
+
+- Turn auto-accept off (`blip auto-accept off`) unless you want any device on your account to fill the disk. Sign-in only takes a code sent to your email, so whoever reads your email can add a device. Then accept with `blip accept`.
+- Keep the receive folder and the files you send outside the folders macOS protects (Desktop, Documents, Downloads, iCloud Drive, removable volumes), for example `blip folder ~/BlipInbox`. No one is there to answer a permission prompt; see [macOS file access](#macos-file-access).
+- Keep the Mac awake so other devices can reach it: `sudo pmset -a sleep 0 disksleep 0`.
+
+The LaunchDaemon setup above has not been verified with the real engine on a headless Mac yet.
 
 ## Migrate from the Linux desktop runtime
 
@@ -223,7 +269,7 @@ blip send notes.txt photo.jpg ./project-assets/ --to "Work laptop"
 
 A folder goes with everything in it, including hidden files such as `.git` or `.env`. The app reads the files when the transfer runs, not when you type the command, so a file you change in the meantime goes out changed.
 
-`blip` remembers the last `--to` device, so after the first send you can leave it out:
+`blip` remembers the device you pass with `--to`, by its id rather than the name you typed, so a device that later takes the same name doesn't get your next send. After the first send you can leave it out:
 
 ```sh
 blip send another.pdf
@@ -289,8 +335,8 @@ Control characters in names, ids, and error texts from Blip are printed as `\uXX
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. For `send`, the transfer completed |
-| 1 | Error: not signed in, a failed or cancelled transfer, an unknown or ambiguous device, an unknown transfer id, an `accept` or `decline` that Blip did not act on, a missing or refused path, Blip not running (`status`), or Blip failed to start or stop |
+| 0 | Success. For `send`, the transfer completed. For `serve`, Blip was stopped on purpose |
+| 1 | Error: not signed in, a failed or cancelled transfer, an unknown or ambiguous device, an unknown transfer id, an `accept` or `decline` that Blip did not act on, a missing or refused path, Blip not running (`status`), Blip failed to start or stop, or, for `serve`, Blip was already running or exited on its own |
 | 2 | Wrong usage, such as `send` with no path, an empty path, no device to send to, or an invalid `BLIP_TIMEOUT_S`, `decline` with no id, or an unknown `auto-accept` value |
 | 3 | `send` gave up waiting, or lost contact with Blip after creating the transfer. The transfer stays queued in Blip. Also `logout` when Blip did not sign out in time or stopped answering |
 | 4 | `logout` signed out on this machine, but Blip did not confirm removing the device from your account. See [Sign in](#sign-in) |
