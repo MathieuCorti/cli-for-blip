@@ -8,7 +8,7 @@ test('Mac profile is separate from the protected GUI container', () => {
   assert.equal(p.socket, '/home/person/Library/Caches/blip-cli/engine/sock');
   assert.equal(p.config, '/home/person/Library/Application Support/blip-cli/config.json');
   assert.equal(p.library, '/home/person/.local/lib/blip-cli/BlipKit.framework/Versions/A/BlipKit');
-  assert.equal(p.engineVersion, '1.2.3');
+  assert.equal(p.engineVersion, '1.2.8');
   assert.ok(p.protectedData.includes('/home/person/Library/Group Containers/AY8UB8KTUX.blip'));
 });
 test('Linux keeps its existing profile and overrides work on both platforms', () => {

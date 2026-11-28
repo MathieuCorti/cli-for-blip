@@ -26,7 +26,7 @@ case "$os" in
     url="https://static.blip.net/linux/blip-$version-linux-$arch.tar.gz"
     ;;
   Darwin)
-    version=1.2.3
+    version=1.2.8
     library=BlipKit.framework/Versions/A/BlipKit
     tools="cc curl unzip shasum codesign"
     case "$arch" in
@@ -36,8 +36,8 @@ case "$os" in
     esac
     xcode-select -p >/dev/null 2>&1 ||
       { echo 'blip needs the Xcode Command Line Tools (run: xcode-select --install)' >&2; exit 1; }
-    url=https://static.blip.net/mac/Blip-20260927200815.zip
-    sha=778b777557e508d65aa91e55305397958418dd25e2ea8090aa70d3c12e04ffa2
+    url=https://static.blip.net/mac/Blip-20261029214736.zip
+    sha=1109ced4e804026c73bb108c2a9b1ae1324d99a94b9d7f1725d7c1f191b37825
     blip_team=AY8UB8KTUX
     ;;
   *) echo 'The headless Blip core is supported only on Linux and macOS' >&2; exit 1 ;;

@@ -20,7 +20,7 @@ test('installer refuses unrelated files and keeps an existing runtime on downloa
   const run = () => spawnSync('bash', [installer], { env, encoding: 'utf8' });
   const unmanaged = run();
   assert.equal(unmanaged.status, 1); assert.match(unmanaged.stderr, /refusing to replace an unmanaged install/);
-  writeFileSync(join(runtime, '.blip-cli-install'), mac ? '1.2.3\n' : '1.2.6\n');
+  writeFileSync(join(runtime, '.blip-cli-install'), mac ? '1.2.8\n' : '1.2.6\n');
   writeFileSync(join(bin, 'blip'), 'unrelated command');
   const conflict = run();
   assert.equal(conflict.status, 1); assert.match(conflict.stderr, /refusing to replace an existing file/);
@@ -75,7 +75,7 @@ test('installer activates a staged runtime and restores it if activation fails o
   writeFileSync(join(mocks, 'curl'), '#!/bin/sh\nwhile [ "$1" != "--output" ]; do shift; done\ncp "$BLIP_TEST_ARCHIVE" "$2"\n', { mode: 0o700 });
   writeFileSync(join(mocks, 'sha256sum'), '#!/bin/sh\ncat >/dev/null\nexit 0\n', { mode: 0o700 });
   if (mac) writeFileSync(join(mocks, 'codesign'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-  if (mac) writeFileSync(join(mocks, 'shasum'), '#!/bin/sh\necho 778b777557e508d65aa91e55305397958418dd25e2ea8090aa70d3c12e04ffa2\n', { mode: 0o700 });
+  if (mac) writeFileSync(join(mocks, 'shasum'), '#!/bin/sh\necho 1109ced4e804026c73bb108c2a9b1ae1324d99a94b9d7f1725d7c1f191b37825\n', { mode: 0o700 });
   const runtime = join(home, '.local/lib/blip-cli'), link = join(home, '.local/bin/blip');
   const env = { PATH: `${mocks}:${process.env.PATH}`, HOME: home, BLIP_TEST_ARCHIVE: archive };
   const run = () => spawnSync('bash', [installer], { env, encoding: 'utf8' });
@@ -83,7 +83,7 @@ test('installer activates a staged runtime and restores it if activation fails o
   assert.equal(installed.status, 0, installed.stderr);
   if (mac) assert.match(installed.stdout, /separate CLI profile/);
   else assert.match(installed.stdout, /stop its old Blip process/);
-  assert.equal(readFileSync(join(runtime, '.blip-cli-install'), 'utf8'), mac ? '1.2.3\n' : '1.2.6\n');
+  assert.equal(readFileSync(join(runtime, '.blip-cli-install'), 'utf8'), mac ? '1.2.8\n' : '1.2.6\n');
   assert.equal(existsSync(join(runtime, 'blip-core')), true);
   assert.equal(existsSync(join(runtime, mac ? 'BlipKit.framework/Versions/A/BlipKit' : 'libblip.so')), true);
   assert.equal(readlinkSync(link), fileURLToPath(new URL('../blip.mjs', import.meta.url)));

@@ -31,7 +31,7 @@ the official archive, verifying its SHA-256 checksum. No GUI app is installed.
 - Before migrating a Linux desktop service, stop it and replace its desktop launch
   command. The installer changes `~/.local/bin/blip` to the CLI; keep the
   existing data directory to preserve the session and device identity.
-- Linux engine pins are 1.2.6; macOS pins are 1.2.3. Keep the Mac framework
+- Linux engine pins are 1.2.6; macOS pins are 1.2.8. Keep the Mac framework
   signature valid by retaining its Info.plist and resources. Verify hosting, shutdown
   and RPC compatibility before changing either pin. The pins live in
   `install.sh` (version, URL, SHA-256), `platform.mjs` (`engineVersion`, sent
