@@ -12,7 +12,7 @@ export function runtimePaths(home, platform, env = {}) {
     app: resolve(env.BLIP_APP ?? `${home}/.local/lib/blip-cli/blip-core`),
     library: resolve(env.BLIP_LIB ?? `${home}/.local/lib/blip-cli/${mac ? 'BlipKit.framework/Versions/A/BlipKit' : 'libblip.so'}`),
     config: configHome ? `${configHome}/blip-cli/config.json` : mac ? `${home}/Library/Application Support/blip-cli/config.json` : `${home}/.config/blip-cli/config.json`,
-    engineVersion: mac ? '1.2.3' : '1.2.6',
+    engineVersion: mac ? '1.2.8' : '1.2.6',
     protectedData: [data, `${home}/.local/share/net.blip.Blip`, `${home}/Library/Group Containers/AY8UB8KTUX.blip`],
   };
 }

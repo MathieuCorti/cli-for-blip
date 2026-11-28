@@ -6,7 +6,7 @@ CLI for Blip is an independent project. It is not affiliated with, endorsed by, 
 
 I made this for free, for Blip to implement if they want to. Blip has not approved or endorsed it.
 
-The command is `blip`. Blip's own Linux app uses the same name for its launcher, so read [The `blip` command name](#the-blip-command-name) if you have both. This command runs Blip's native transfer engine directly and talks to its local RPC socket. It needs no GUI app, Java runtime, virtual display, or D-Bus session. The Node.js client has no npm dependencies; a small C launcher hosts the proprietary engine downloaded from Blip. Linux uses Blip 1.2.6; macOS uses the signed BlipKit framework from Blip 1.2.3.
+The command is `blip`. Blip's own Linux app uses the same name for its launcher, so read [The `blip` command name](#the-blip-command-name) if you have both. This command runs Blip's native transfer engine directly and talks to its local RPC socket. It needs no GUI app, Java runtime, virtual display, or D-Bus session. The Node.js client has no npm dependencies; a small C launcher hosts the proprietary engine downloaded from Blip. Linux uses Blip 1.2.6; macOS uses the signed BlipKit framework from Blip 1.2.8.
 
 ```sh
 blip login                          # sign in with the code Blip emails you
@@ -41,7 +41,7 @@ cd cli-for-blip
 ./install.sh
 ```
 
-`install.sh` builds `native/host.c`, installs the launcher and native library in `~/.local/lib/blip-cli`, and links `~/.local/bin/blip` to this checkout. It pins Linux Blip 1.2.6 and macOS Blip 1.2.3 because the hosting ABI is undocumented. Re-running it repairs the installation at that version. It stages and checks the replacement before switching, and restores the previous runtime if activation fails.
+`install.sh` builds `native/host.c`, installs the launcher and native library in `~/.local/lib/blip-cli`, and links `~/.local/bin/blip` to this checkout. It pins Linux Blip 1.2.6 and macOS Blip 1.2.8 because the hosting ABI is undocumented. Re-running it repairs the installation at that version. It stages and checks the replacement before switching, and restores the previous runtime if activation fails.
 
 If you already run the GUI app through `~/.local/bin/blip`, the installer stops unless you choose to replace it. See [The `blip` command name](#the-blip-command-name) and [Migrate from the desktop runtime](#migrate-from-the-linux-desktop-runtime).
 
@@ -484,7 +484,7 @@ On Linux, Blip 1.2.6 packages a Kotlin desktop frontend, a JVM, generated protob
 
 [REA](https://github.com/morluto/rea) supplied Go build information and native disassembly through GNU objdump. We compared the native calls with Java API and bytecode listings from `javap`. That established the hosting argument order, the RPC service names, the protobuf field numbers, and the initialization event the frontend sends. We verified wire enum values rather than treating Java enum positions as protocol values.
 
-On macOS, Blip 1.2.3 puts its native engine in `Blip.app/Contents/Frameworks/BlipKit.framework/Versions/A/BlipKit`. Its universal binary exports the same hosting functions. REA identified the embedded Go engine in the arm64 image, and a small launcher proved that it could serve the existing RPC protocol without starting the desktop executable.
+On macOS, Blip 1.2.3, and 1.2.8 since, puts its native engine in `Blip.app/Contents/Frameworks/BlipKit.framework/Versions/A/BlipKit`. Its universal binary exports the same hosting functions. REA identified the embedded Go engine in the arm64 image, and a small launcher proved that it could serve the existing RPC protocol without starting the desktop executable.
 
 ### What parts of the app we use
 

@@ -39,6 +39,21 @@ bodies, generated schema classes, or Blip binary assets are committed.
 Running the native library directly remains use of Blip's proprietary engine
 and undocumented interfaces. The uncertainties above still apply.
 
+## macOS engine update to 1.2.8, November 28, 2026
+
+The macOS pin moved from 1.2.3 to the official 1.2.8 archive, build
+20261029214736, listed in Blip's own update feed
+(`https://static.blip.net/mac/appcast.xml`) with the same byte length. Its
+BlipKit framework is byte-identical to the one in an installed, auto-updated
+Blip.app 1.2.8, and it satisfies the installer's Developer ID requirement for
+Blip's team. The protobuf schemas embedded in the 1.2.3 and 1.2.8 engines were
+extracted and compared: they are identical except for one added enum value,
+`frontend.TransferErr.Code::PackNoSpace = 200`. The hosting functions, the
+RPC service names and the event log format are unchanged. Startup,
+`SetUserAgent`, state reads and shutdown were run against the real 1.2.8
+engine with a throwaway profile. Sign-in, transfers and the `DeviceRemove`
+log line of `logout` were not yet checked with a real account on 1.2.8.
+
 ## macOS host review, October 24, 2026
 
 The macOS runtime uses the intact BlipKit framework from the official Blip

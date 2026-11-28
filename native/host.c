@@ -1,4 +1,4 @@
-// Own launcher for Blip's native C hosting ABI: Linux 1.2.6, macOS 1.2.3.
+// Own launcher for Blip's native C hosting ABI: Linux 1.2.6, macOS 1.2.8.
 // It does not launch the desktop frontend. Mac uses the intact BlipKit framework.
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
